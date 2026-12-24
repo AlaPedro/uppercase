@@ -1,3 +1,54 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* A barra de rolagem fica sempre lá, senão a largura (e o tamanho da letra)
+   mudaria toda vez que ela aparecesse ou sumisse. */
+html {
+  overflow-y: scroll;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --sheet: #18181b;
+  --raised: #27272a;
+  --hover: #ffffff14;
+  --line: #3f3f46;
+  --ink: #e4e4e7;
+  --muted: #a1a1aa;
+  --accent: #fb923c;
+  --sung: #b8713a;
+  --chord: #c084fc;
+  --target: #c084fc40;
+  --note: #fde68a;
+  --note-ink: #451a03;
+  --note-icon: #fcd34d;
+  --danger: #fca5a5;
+  --guide: #9333ea4d;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --sheet: #fafafa;
+  --raised: #ffffff;
+  --hover: #00000010;
+  --line: #d4d4d8;
+  --ink: #18181b;
+  --muted: #52525b;
+  --accent: #c2410c;
+  --sung: #b7683f;
+  --chord: #7e22ce;
+  --target: #7e22ce2e;
+  --note: #fde68a;
+  --note-ink: #451a03;
+  --note-icon: #b45309;
+  --danger: #b91c1c;
+  --guide: #9333ea4d;
+}
+
+/* Guia de 45 caracteres: letra que passa dela fica comprida demais na tela. */
+.column-guide {
+  font-size: var(--text-size);
+  background: linear-gradient(var(--guide), var(--guide))
+    calc(var(--notes-column) + 45ch) 0 / 1px 100% no-repeat;
+}
