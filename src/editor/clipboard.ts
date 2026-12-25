@@ -1,14 +1,14 @@
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { looksLikeChordSheet, parseChordSheet } from "@/lib/chordSheet";
-import { toUppercaseLyric, type Mark, type Song } from "@/lib/song";
+import { toUppercaseLyric, type Mark, type SongContent } from "@/lib/song";
 import { addMarks, marksField } from "./marks";
 
 /**
  * O último trecho copiado daqui, com as marcas. A área de transferência só leva
  * o texto; se ele voltar igual, as cifras e anotações voltam junto.
  */
-let lastCopy: { clipboardText: string; song: Song } | null = null;
+let lastCopy: { clipboardText: string; song: SongContent } | null = null;
 
 const shift = (marks: readonly Mark[], by: number) =>
   marks.map((mark) => ({ ...mark, pos: mark.pos + by }));
@@ -35,7 +35,7 @@ function rememberCopy(view: EditorView) {
     : null;
 }
 
-function insertSong(view: EditorView, song: Song) {
+function insertSong(view: EditorView, song: SongContent) {
   const { from, to } = view.state.selection.main;
   view.dispatch({
     changes: { from, to, insert: song.text },

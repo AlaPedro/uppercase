@@ -1,7 +1,7 @@
 /** Uma marca presa a um ponto do texto (posição = índice do caractere). */
 export type Mark = { pos: number; text: string };
 
-export type Song = {
+export type SongContent = {
   text: string;
   /** Cifras ou notas musicais: ficam em cima do caractere em `pos`. */
   chords: readonly Mark[];
@@ -9,9 +9,19 @@ export type Song = {
   notes: readonly Mark[];
 };
 
-export const EMPTY_SONG: Song = { text: "", chords: [], notes: [] };
+export type SongInfo = { id: string; title: string; createdAt: number };
 
-const STORAGE_KEY = "uppercase:song";
+export type Song = SongInfo & SongContent;
+
+export function newSong(content?: SongContent): Song {
+  const createdAt = Date.now();
+  // Sem crypto.randomUUID: ele não existe fora de https.
+  const id = `${createdAt.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return { id, createdAt, title: "", text: "", chords: [], notes: [], ...content };
+}
+
+export const isBlank = (song: Pick<Song, "title" | "text">) =>
+  !song.title.trim() && !song.text.trim();
 
 /**
  * Hífen vira espaço (mesmo tamanho, então as posições não mudam). As maiúsculas
@@ -28,34 +38,18 @@ export function toUppercaseLyric(text: string) {
     .replace(/[ \t]+$/gm, "");
 }
 
-export function saveSong(song: Song) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(song));
-  } catch {
-    // Sem armazenamento (aba anônima, cota cheia): o app segue funcionando.
-  }
+/** O título ou, sem ele, o primeiro verso (pulando marcações como "[Intro]"). */
+export function songLabel({ title, text }: Pick<Song, "title" | "text">) {
+  const lines = toUppercaseLyric(text).split("\n").filter(Boolean);
+  const firstVerse = lines.find((line) => !/^\s*\[[^\]]*\]$/.test(line));
+  return title.trim() || firstVerse?.trim() || lines[0] || "Música sem título";
 }
 
-export function loadSavedSong(): Song {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
-    if (typeof saved?.text !== "string") return EMPTY_SONG;
-    const validMarks = (marks: unknown): Mark[] =>
-      Array.isArray(marks)
-        ? marks.filter(
-            (m) =>
-              typeof m?.text === "string" &&
-              Number.isInteger(m.pos) &&
-              m.pos >= 0 &&
-              m.pos <= saved.text.length,
-          )
-        : [];
-    return {
-      text: saved.text,
-      chords: validMarks(saved.chords),
-      notes: validMarks(saved.notes),
-    };
-  } catch {
-    return EMPTY_SONG;
-  }
+/** Várias músicas num texto só, para colar em outro lugar. */
+export function songsToText(songs: readonly Song[]) {
+  return songs
+    .map(({ title, text }) =>
+      [title.trim(), toUppercaseLyric(text).trim()].filter(Boolean).join("\n\n"),
+    )
+    .join("\n\n\n");
 }

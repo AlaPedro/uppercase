@@ -1,5 +1,5 @@
 import { parseChordSheet } from "./chordSheet";
-import type { Song } from "./song";
+import type { SongContent } from "./song";
 
 const ENTITIES: Record<string, string> = {
   nbsp: " ",
@@ -52,7 +52,7 @@ function withoutTablature(html: string) {
 }
 
 /** A cifra é o maior bloco `<pre>` da página. */
-export function cifraClubPageToSong(html: string): Song | null {
+export function cifraClubPageToSong(html: string): SongContent | null {
   const blocks = [...html.matchAll(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi)];
   const largest = blocks
     .map((block) => block[1])

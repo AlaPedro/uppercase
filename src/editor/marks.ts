@@ -8,10 +8,10 @@ import {
 } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { formatChord } from "@/lib/chordSheet";
-import type { Mark, Song } from "@/lib/song";
+import type { Mark, SongContent } from "@/lib/song";
 
 export type MarkKind = "chord" | "note";
-export type Marks = Pick<Song, "chords" | "notes">;
+export type Marks = Pick<SongContent, "chords" | "notes">;
 /** Marca aberta no balão de edição; `draft` aparece na folha enquanto se digita. */
 export type Editing = { kind: MarkKind; pos: number; draft: string };
 

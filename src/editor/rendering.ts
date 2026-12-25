@@ -20,7 +20,8 @@ import {
   openMark,
   visibleMarks,
 } from "./marks";
-import { chordWidth } from "./measureText";
+import { lineSizesField } from "./lineSizes";
+import { CHORD_SIZE, chordWidth } from "./measureText";
 
 /* ---------- Espaço para a cifra e anotações ao lado da linha ---------- */
 
@@ -114,6 +115,7 @@ class ChordLabel implements LayerMarker {
     readonly left: number,
     /** Topo da letra: a cifra fica apoiada aqui. */
     readonly top: number,
+    readonly fontSize: number,
   ) {}
 
   eq(other: ChordLabel) {
@@ -121,7 +123,8 @@ class ChordLabel implements LayerMarker {
       other.chord.pos === this.chord.pos &&
       other.chord.text === this.chord.text &&
       other.left === this.left &&
-      other.top === this.top
+      other.top === this.top &&
+      other.fontSize === this.fontSize
     );
   }
 
@@ -145,6 +148,7 @@ class ChordLabel implements LayerMarker {
     label.textContent = this.chord.text;
     label.style.left = `${this.left}px`;
     label.style.top = `${this.top}px`;
+    label.style.fontSize = `${this.fontSize}px`;
   }
 
   private grab(label: HTMLElement, start: PointerEvent) {
@@ -185,7 +189,7 @@ class ChordLabel implements LayerMarker {
   }
 }
 
-type Placed = { chord: Mark; left: number; width: number };
+type Placed = { chord: Mark; left: number; width: number; fontSize: number };
 
 /** Cifras vizinhas não se encostam: a cifra cede, a letra nunca se mexe. */
 function spreadRow(row: Placed[], rightEdge: number) {
@@ -207,19 +211,23 @@ function placeChords(view: EditorView): ChordLabel[] {
   const { from, to } = view.viewport;
   const base = view.scrollDOM.getBoundingClientRect();
   const { fontFamily, fontSize } = getComputedStyle(view.contentDOM);
+  const sizes = view.state.field(lineSizesField);
   const rows = new Map<number, Placed[]>();
 
   for (const chord of visibleMarks(view.state).chords) {
     if (chord.pos < from || chord.pos > to) continue;
-    const atLineEnd = chord.pos === doc.lineAt(chord.pos).to;
+    const line = doc.lineAt(chord.pos);
+    const atLineEnd = chord.pos === line.to;
     const letter = view.coordsAtPos(chord.pos, atLineEnd ? -1 : 1);
     if (!letter) continue;
     const top = Math.round(letter.top - base.top);
+    const lineSize = sizes.get(line.number) ?? parseFloat(fontSize);
     const row = rows.get(top) ?? [];
     row.push({
       chord,
       left: letter.left - base.left,
-      width: chordWidth(chord.text, fontFamily) * parseFloat(fontSize),
+      width: chordWidth(chord.text, fontFamily) * lineSize,
+      fontSize: lineSize * CHORD_SIZE,
     });
     rows.set(top, row);
   }
@@ -227,7 +235,8 @@ function placeChords(view: EditorView): ChordLabel[] {
   return [...rows].flatMap(([top, row]) => {
     spreadRow(row, base.width);
     return row.map(
-      ({ chord, left }) => new ChordLabel(view, chord, left, top),
+      ({ chord, left, fontSize }) =>
+        new ChordLabel(view, chord, left, top, fontSize),
     );
   });
 }
@@ -239,10 +248,11 @@ const chordLayer = layer({
   update: (update) =>
     update.docChanged ||
     update.viewportChanged ||
-    visibleMarksChanged(update.startState, update.state),
+    layoutChanged(update.startState, update.state),
 });
 
-const visibleMarksChanged = (before: EditorState, after: EditorState) =>
+const layoutChanged = (before: EditorState, after: EditorState) =>
+  before.field(lineSizesField) !== after.field(lineSizesField) ||
   before.field(marksField) !== after.field(marksField) ||
   before.field(editingField) !== after.field(editingField);
 

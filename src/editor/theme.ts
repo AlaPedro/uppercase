@@ -1,5 +1,4 @@
 import { EditorView } from "@codemirror/view";
-import { CHORD_SIZE } from "./measureText";
 
 /**
  * As variáveis `--text-size`, `--line-height`, `--chord-space`, `--note-size` e
@@ -19,7 +18,12 @@ export const songTheme = EditorView.theme({
     caretColor: "var(--accent)",
     textTransform: "uppercase",
   },
-  ".cm-line": { padding: "0 0 0 var(--notes-column)" },
+  // Uma linha pode ter tamanho próprio (lineSizes.ts), que redefine as variáveis.
+  ".cm-line": {
+    padding: "0 0 0 var(--notes-column)",
+    fontSize: "var(--text-size)",
+    lineHeight: "var(--line-height)",
+  },
   ".cm-placeholder": { color: "var(--muted)", textTransform: "none" },
 
   // Uma caixa vazia, mais alta e deslocada para cima: a fileira cresce só na
@@ -37,7 +41,6 @@ export const songTheme = EditorView.theme({
 
   ".cm-chord": {
     color: "var(--chord)",
-    fontSize: `${CHORD_SIZE}em`,
     fontWeight: "600",
     lineHeight: "1.15",
     whiteSpace: "nowrap",

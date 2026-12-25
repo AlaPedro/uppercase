@@ -15,6 +15,8 @@ const MAX_SIZE = 200;
 const ZOOM_STEP = 1.2;
 /** Folga para arredondamentos entre a medida e o desenho. */
 const SAFETY = 0.985;
+/** O zoom para quando só esta fração das linhas (as mais curtas) ainda cresce. */
+const STILL_GROWING = 0.25;
 
 const NOTE_GAP = 16;
 const NOTE_PADDING = 16;
@@ -22,10 +24,14 @@ const EDITING_NOTES_COLUMN = 240;
 /** Largura mínima da folha para as anotações caberem ao lado da letra. */
 const MIN_WIDTH_FOR_COLUMN = { editing: 760, singing: 560 };
 
+/** Tamanho em pixels das linhas que não acompanham o resto, pelo número delas. */
+export type LineSizes = ReadonlyMap<number, number>;
+export const NO_LINE_SIZES: LineSizes = new Map();
+
 export type TextLayout = {
   size: number;
-  lineHeight: number;
-  chordSpace: number;
+  /** Linhas compridas demais para `size`: cada uma no maior tamanho que cabe. */
+  lineSizes: LineSizes;
   noteSize: number;
   /** 0 = sem coluna: a anotação fica em cima da linha. */
   notesColumn: number;
@@ -34,12 +40,21 @@ export type TextLayout = {
   zoomOut: number | null;
 };
 
-/** O que a letra ocupa, em "em", para caber em qualquer tamanho de fonte. */
+/**
+ * Pixels inteiros (e o espaço da cifra, par): com frações, as letras embaixo de
+ * uma cifra podem ser desenhadas 1px fora do alinhamento.
+ */
+export const textSizeVariables = (size: number) => ({
+  "--text-size": `${size}px`,
+  "--line-height": `${Math.round(size * 1.6)}px`,
+  "--chord-space": `${2 * Math.round(size * 0.55)}px`,
+});
+
+/** O que a letra ocupa, em "em", para calcular qualquer tamanho de fonte. */
 export function measureSong(doc: Text, marks: Marks, fontFamily: string) {
-  let longestLine = 0;
+  const lineWidths: number[] = [];
   for (const line of doc.iterLines()) {
-    const width = textWidth(line.trimEnd().toUpperCase(), fontFamily);
-    longestLine = Math.max(longestLine, width);
+    lineWidths.push(textWidth(line.trimEnd().toUpperCase(), fontFamily));
   }
 
   // Uma cifra no fim da linha pode passar da letra; vizinhas se empurram.
@@ -52,7 +67,7 @@ export function measureSong(doc: Text, marks: Marks, fontFamily: string) {
     const before = line.text.slice(0, pos - line.from).toUpperCase();
     const left = Math.max(textWidth(before, fontFamily), previousEnd);
     const right = left + chordWidth(text, fontFamily);
-    longestLine = Math.max(longestLine, right);
+    lineWidths[line.number - 1] = Math.max(lineWidths[line.number - 1], right);
     previousEnd = right + 0.35;
   }
 
@@ -60,17 +75,18 @@ export function measureSong(doc: Text, marks: Marks, fontFamily: string) {
     0,
     ...marks.notes.map((note) => textWidth(note.text, fontFamily)),
   );
-  return { longestLine, longestNote };
+  return { lineWidths, longestNote };
 }
 
 export type SongMeasures = ReturnType<typeof measureSong>;
 
 /**
- * Escolhe o tamanho da letra. O zoom só cresce até a linha mais comprida ocupar
- * a largura toda, então aumentar nunca quebra nem esconde um pedaço da letra.
+ * Escolhe o tamanho da letra. Nenhuma linha quebra por causa do zoom: ele cresce
+ * por igual até a linha mais comprida ocupar a largura toda. Cantando, dá para
+ * passar daí: as compridas param no limite delas e as outras seguem crescendo.
  */
 export function layoutText({
-  measures: { longestLine, longestNote },
+  measures: { lineWidths, longestNote },
   width,
   zoom,
   singing,
@@ -80,43 +96,68 @@ export function layoutText({
   zoom: number;
   singing: boolean;
 }): TextLayout {
-  const base = singing ? SINGING_SIZE : EDITING_SIZE;
-  const wanted = base * zoom;
   const notesBeside =
     width >= MIN_WIDTH_FOR_COLUMN[singing ? "singing" : "editing"];
-
   const noteSizeFor = (size: number) =>
-    singing ? Math.max(14, Math.round(size * 0.5)) : 14;
+    singing ? Math.min(32, Math.max(14, Math.round(size * 0.5))) : 14;
   const columnFor = (size: number) => {
     if (!notesBeside) return 0;
     if (!singing) return EDITING_NOTES_COLUMN;
     if (longestNote === 0) return 0;
     const natural = longestNote * noteSizeFor(size) + NOTE_PADDING + NOTE_GAP;
-    return Math.ceil(Math.min(natural * 1.02, width * 0.22));
+    return Math.ceil(Math.min(natural * 1.02, width * 0.2));
   };
-  const largestFor = (column: number) =>
-    longestLine > 0 ? ((width - column) / longestLine) * SAFETY : MAX_SIZE;
+
+  const sorted = lineWidths.filter((w) => w > 0).sort((a, b) => a - b);
+  const longest = sorted.at(-1) ?? 0;
+  const short = sorted[Math.floor((sorted.length - 1) * STILL_GROWING)] ?? 0;
+  /** Maior tamanho em que uma linha dessa largura cabe inteira. */
+  const fitFor = (lineWidth: number, column: number) =>
+    lineWidth > 0
+      ? Math.min(MAX_SIZE, ((width - column) / lineWidth) * SAFETY)
+      : MAX_SIZE;
+
+  // Zoom 1 é o tamanho normal ou, se não couber, o maior em que tudo cabe.
+  const base = singing ? SINGING_SIZE : EDITING_SIZE;
+  const normal = singing
+    ? Math.max(MIN_FIT_SIZE, Math.min(base, fitFor(longest, columnFor(base))))
+    : base;
+  const wanted = normal * zoom;
 
   // A coluna depende do tamanho e vice-versa: parte da maior coluna possível.
-  const roughSize = Math.min(wanted, largestFor(0));
-  const fit = Math.min(MAX_SIZE, largestFor(columnFor(roughSize)));
+  const widest = singing ? short : longest;
+  const column = columnFor(Math.min(wanted, fitFor(widest, 0)));
+  const uniformLimit = fitFor(longest, column);
+  const limit = Math.max(normal, fitFor(widest, column));
+  const size = Math.floor(Math.min(wanted, limit));
 
-  // Editando, o tamanho normal não encolhe sozinho enquanto se digita.
-  const smallest = singing ? MIN_FIT_SIZE : Math.min(EDITING_SIZE, wanted);
-  const size = Math.floor(Math.max(smallest, Math.min(wanted, fit)));
+  const lineSizes = new Map<number, number>();
+  if (singing) {
+    lineWidths.forEach((lineWidth, index) => {
+      const fit = Math.floor(fitFor(lineWidth, column));
+      if (fit < size) lineSizes.set(index + 1, Math.max(MIN_FIT_SIZE, fit));
+    });
+  }
 
-  const bigger = Math.floor(Math.min(size * ZOOM_STEP, fit));
-  const smaller = Math.max(MIN_SIZE, size / ZOOM_STEP);
+  // Os dois sentidos param no limite em que a letra ainda está toda igual.
+  const stopAtUniform = (from: number, to: number) => {
+    const uniform = Math.floor(uniformLimit);
+    const passes = Math.min(from, to) < uniform && uniform < Math.max(from, to);
+    return passes ? uniform : to;
+  };
+  const bigger = Math.min(stopAtUniform(size, size * ZOOM_STEP), limit);
+  const smaller = Math.max(MIN_SIZE, stopAtUniform(size, size / ZOOM_STEP));
+  // Meio pixel a mais, para o arredondamento para baixo não perder o tamanho.
+  const zoomFor = (target: number) => (Math.floor(target) + 0.5) / normal;
+
   return {
     size,
-    // Pixels inteiros (e o espaço da cifra, par): com frações, as letras
-    // embaixo de uma cifra podem ser desenhadas 1px fora do alinhamento.
-    lineHeight: Math.round(size * 1.6),
-    chordSpace: 2 * Math.round(size * 0.55),
+    // Sempre o mesmo Map vazio, para digitar não contar como troca de tamanho.
+    lineSizes: lineSizes.size ? lineSizes : NO_LINE_SIZES,
     noteSize: noteSizeFor(size),
-    notesColumn: columnFor(size),
+    notesColumn: column,
     notesBeside,
-    zoomIn: bigger > size ? (size * ZOOM_STEP) / base : null,
-    zoomOut: size > MIN_SIZE ? smaller / base : null,
+    zoomIn: Math.floor(bigger) > size ? zoomFor(bigger) : null,
+    zoomOut: size > MIN_SIZE ? zoomFor(smaller) : null,
   };
 }

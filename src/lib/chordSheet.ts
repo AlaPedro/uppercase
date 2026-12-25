@@ -1,4 +1,4 @@
-import { cleanLyric, type Mark, type Song } from "./song";
+import { cleanLyric, type Mark, type SongContent } from "./song";
 
 /** Am, F#m7, C7M(9), D9/F#, A7(13-), Bb7+, Cº, E7/4… Diferencia maiúsculas de propósito. */
 const CHORD =
@@ -52,7 +52,7 @@ export function looksLikeChordSheet(text: string) {
 }
 
 /** Converte "linha de cifras em cima da linha de letra" em letra + marcas. */
-export function parseChordSheet(sheet: string): Song {
+export function parseChordSheet(sheet: string): SongContent {
   const source = toLines(sheet).filter((line) => !TABLATURE.test(line));
   const lyric: string[] = [];
   const chords: Mark[] = [];

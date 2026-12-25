@@ -4,12 +4,11 @@ import { redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import {
-  Check,
   ChevronDown,
   ChevronUp,
-  Copy,
   FilePlus2,
   Import,
+  ListMusic,
   Mic,
   Moon,
   Music2,
@@ -22,9 +21,14 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { createEditor, replaceSong } from "@/editor/createEditor";
-import { editingField, marksField, openMark } from "@/editor/marks";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createEditor } from "@/editor/createEditor";
+import {
+  editingField,
+  marksField,
+  openMark,
+  saveDraft,
+} from "@/editor/marks";
 import {
   currentLineField,
   hasNextLine,
@@ -34,41 +38,72 @@ import {
   restart,
   setSinging,
 } from "@/editor/singing";
-import {
-  EMPTY_SONG,
-  loadSavedSong,
-  saveSong,
-  toUppercaseLyric,
-} from "@/lib/song";
+import { setTitle, songInfoField } from "@/editor/songInfo";
+import { isBlank, newSong, toUppercaseLyric, type Song } from "@/lib/song";
+import { clearSongs, loadCurrentSong, saveSong } from "@/lib/songStore";
 import { Button } from "./Button";
+import { CopyButton } from "./CopyButton";
 import { ImportDialog } from "./ImportDialog";
 import { MarkPopover } from "./MarkPopover";
+import { SongsDialog } from "./SongsDialog";
 import { Stopwatch } from "./Stopwatch";
 import { useTextLayout } from "./useTextLayout";
 
 type Editor = { view: EditorView; state: EditorState };
 type Zoom = Pick<ReturnType<typeof useTextLayout>, "zoomIn" | "zoomOut">;
 
+const readSong = (state: EditorState): Song => ({
+  ...state.field(songInfoField),
+  ...state.field(marksField),
+  text: state.doc.toString(),
+});
+
 /** O editor é a fonte da verdade; o React só redesenha a cada mudança dele. */
 function useSongEditor() {
   const hostRef = useRef<HTMLDivElement>(null);
+  const openRef = useRef<((song: Song) => void) | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [isSaved, setIsSaved] = useState(true);
 
   useEffect(() => {
     if (!hostRef.current) return;
-    const view = createEditor(hostRef.current, loadSavedSong(), (view) =>
-      setEditor({ view, state: view.state }),
+    const { view, openSong } = createEditor(
+      hostRef.current,
+      loadCurrentSong(),
+      (view) => setEditor({ view, state: view.state }),
     );
+    openRef.current = openSong;
     return () => view.destroy();
   }, []);
 
+  const info = editor?.state.field(songInfoField);
   const doc = editor?.state.doc;
   const marks = editor?.state.field(marksField);
+  const song = useMemo(
+    () =>
+      info && doc && marks ? { ...info, ...marks, text: doc.toString() } : null,
+    [info, doc, marks],
+  );
   useEffect(() => {
-    if (doc && marks) saveSong({ ...marks, text: doc.toString() });
-  }, [doc, marks]);
+    if (song) setIsSaved(saveSong(song));
+  }, [song]);
 
-  return { hostRef, editor };
+  /** Guarda a música atual, com o que estiver no balão, e abre outra. */
+  const openSong = (next: Song) => {
+    if (!editor) return;
+    saveDraft(editor.view);
+    const current = readSong(editor.view.state);
+    // Sem conseguir guardar, ela fica na tela: trocar seria perder a letra.
+    if (!saveSong(current) && !isBlank(current)) return;
+    openRef.current?.(next);
+  };
+
+  const clearAll = () => {
+    clearSongs();
+    openRef.current?.(newSong());
+  };
+
+  return { hostRef, editor, song, isSaved, openSong, clearAll };
 }
 
 const THEME_KEY = "uppercase:theme";
@@ -84,23 +119,28 @@ function useTheme() {
 }
 
 export function SongApp() {
-  const { hostRef, editor } = useSongEditor();
+  const { hostRef, editor, song, isSaved, openSong, clearAll } =
+    useSongEditor();
   const { layout, className, style, ...zoom } = useTextLayout(hostRef, editor);
   const { isDark, toggle: toggleTheme } = useTheme();
-  const [importing, setImporting] = useState(false);
+  const [dialog, setDialog] = useState<"import" | "songs" | null>(null);
+  const closeDialog = () => setDialog(null);
 
   const singing = editor !== null && isSinging(editor.state);
   const editing = editor?.state.field(editingField);
-  const isEmpty = !editor?.state.doc.length;
 
   return (
     <div
       data-theme={isDark ? "dark" : "light"}
-      className="min-h-screen bg-[#2A1B4A] bg-bg-ck bg-cover bg-fixed px-2 pb-24 sm:px-4"
+      className={`min-h-screen bg-[#2A1B4A] bg-bg-ck bg-cover bg-fixed pb-24 ${
+        // Cantando, a folha usa a tela toda para a letra poder crescer.
+        singing ? "" : "px-2 sm:px-4"
+      }`}
     >
-      {/* Cantando, a folha usa a tela toda para a letra poder crescer. */}
       <div className={singing ? "" : "mx-auto max-w-[60rem]"}>
-        <header className="flex flex-wrap items-center gap-x-4 py-3 text-white">
+        <header
+          className={`flex flex-wrap items-center gap-x-4 py-3 text-white ${singing ? "px-3" : ""}`}
+        >
           <h1 className="mr-auto text-lg font-semibold sm:text-2xl">
             Uppercase cante karaokê
           </h1>
@@ -108,23 +148,38 @@ export function SongApp() {
             <div className="order-last flex w-full sm:order-none sm:w-auto">
               <Button
                 look="onBackground"
-                icon={<Import size={18} />}
-                onClick={() => setImporting(true)}
+                icon={<ListMusic size={18} className={iconOnWideScreens} />}
+                onClick={() => setDialog("songs")}
+              >
+                Músicas
+              </Button>
+              <Button
+                look="onBackground"
+                icon={<FilePlus2 size={18} className={iconOnWideScreens} />}
+                label="Começar outra música (a atual fica em Músicas)"
+                disabled={!song || isBlank(song)}
+                onClick={() => {
+                  openSong(newSong());
+                  editor?.view.focus();
+                }}
+              >
+                Nova
+              </Button>
+              <Button
+                look="onBackground"
+                icon={<Import size={18} className={iconOnWideScreens} />}
+                onClick={() => setDialog("import")}
               >
                 Importar
               </Button>
               <CopyButton
-                disabled={isEmpty}
-                getText={() => editor?.state.doc.toString() ?? ""}
-              />
-              <Button
                 look="onBackground"
-                icon={<FilePlus2 size={18} />}
-                disabled={isEmpty}
-                onClick={() => editor && replaceSong(editor.view, EMPTY_SONG)}
+                iconClassName={iconOnWideScreens}
+                disabled={!song?.text.trim()}
+                getText={() => toUppercaseLyric(song?.text ?? "")}
               >
-                Nova
-              </Button>
+                Copiar letra
+              </CopyButton>
             </div>
           )}
           <Button
@@ -135,7 +190,16 @@ export function SongApp() {
           />
         </header>
 
-        <main className="rounded-md bg-sheet text-ink shadow-lg">
+        {!isSaved && (
+          <p role="alert" className="mb-3 rounded-md bg-red-700 p-3 text-white">
+            O navegador não deixou guardar esta música, então ela só existe
+            aqui na tela. Copie a letra antes de fechar a página.
+          </p>
+        )}
+
+        <main
+          className={`bg-sheet text-ink shadow-lg ${singing ? "" : "rounded-md"}`}
+        >
           <div className="sticky top-0 z-30 flex min-h-16 items-center gap-1 rounded-t-md border-b border-line bg-sheet p-2">
             {editor &&
               (singing ? (
@@ -146,8 +210,15 @@ export function SongApp() {
           </div>
 
           <div
-            className={`relative px-4 py-8 ${singing ? "sm:px-6" : "sm:px-10"}`}
+            className={`relative pb-8 pt-4 ${singing ? "px-3" : "px-4 sm:px-10"}`}
           >
+            {editor && (
+              <SongTitle
+                {...editor}
+                singing={singing}
+                indent={layout.notesColumn}
+              />
+            )}
             <div
               ref={hostRef}
               style={style}
@@ -164,46 +235,59 @@ export function SongApp() {
         </main>
       </div>
 
-      {importing && editor && (
+      {dialog === "import" && song && (
         <ImportDialog
-          onClose={() => setImporting(false)}
-          onImport={(song) => {
-            replaceSong(editor.view, song);
-            setImporting(false);
-          }}
+          onClose={closeDialog}
+          onImport={(content) =>
+            openSong({ ...(song.text.trim() ? newSong() : song), ...content })
+          }
+        />
+      )}
+      {dialog === "songs" && song && (
+        <SongsDialog
+          currentId={song.id}
+          onClose={closeDialog}
+          onOpen={openSong}
+          onClear={clearAll}
         />
       )}
     </div>
   );
 }
 
-function CopyButton({
-  disabled,
-  getText,
-}: {
-  disabled: boolean;
-  getText: () => string;
-}) {
-  const [copied, setCopied] = useState(false);
+function SongTitle({
+  view,
+  state,
+  singing,
+  indent,
+}: Editor & { singing: boolean; indent: number }) {
+  const { title } = state.field(songInfoField);
+  const look = "mb-2 block text-xl font-semibold";
+  const style = { marginLeft: indent, width: `calc(100% - ${indent}px)` };
 
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
-
+  if (singing) {
+    return title.trim() ? (
+      <h2 style={style} className={look}>
+        {title}
+      </h2>
+    ) : null;
+  }
   return (
-    <Button
-      look="onBackground"
-      icon={copied ? <Check size={18} /> : <Copy size={18} />}
-      disabled={disabled}
-      onClick={async () => {
-        await navigator.clipboard.writeText(toUppercaseLyric(getText()));
-        setCopied(true);
+    <input
+      value={title}
+      onChange={(event) => setTitle(view, event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        view.focus();
       }}
-    >
-      <span aria-live="polite">{copied ? "Copiada" : "Copiar letra"}</span>
-    </Button>
+      aria-label="Título da música"
+      placeholder="Título da música"
+      autoComplete="off"
+      spellCheck={false}
+      style={style}
+      className={`${look} h-11 bg-transparent outline-none placeholder:font-normal placeholder:text-muted focus:shadow-[0_1px_0_var(--accent)]`}
+    />
   );
 }
 
@@ -223,7 +307,7 @@ function ZoomButtons({ zoomIn, zoomOut }: Zoom) {
         label={
           zoomIn
             ? "Aumentar a letra"
-            : "A linha mais comprida já ocupa a tela toda"
+            : "A letra já está no maior tamanho que cabe na tela"
         }
         disabled={!zoomIn}
         onClick={() => zoomIn?.()}

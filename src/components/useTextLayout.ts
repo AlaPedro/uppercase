@@ -14,7 +14,12 @@ import {
   isSinging,
   showCurrentLine,
 } from "@/editor/singing";
-import { layoutText, measureSong } from "@/editor/textLayout";
+import { lineSizesField, setLineSizes } from "@/editor/lineSizes";
+import {
+  layoutText,
+  measureSong,
+  textSizeVariables,
+} from "@/editor/textLayout";
 
 const STORAGE_KEY = "uppercase:zoom";
 const NO_ZOOM = { editing: 1, singing: 1 };
@@ -74,21 +79,28 @@ export function useTextLayout(
     () =>
       doc && marks && fontFamily
         ? measureSong(doc, marks, fontFamily)
-        : { longestLine: 0, longestNote: 0 },
+        : { lineWidths: [], longestNote: 0 },
     [doc, marks, fontFamily],
   );
 
   const singing = editor !== null && isSinging(editor.state);
   const mode = singing ? "singing" : "editing";
-  const layout = layoutText({ measures, width, zoom: zoom[mode], singing });
-  const { size, notesColumn } = layout;
+  const modeZoom = zoom[mode];
+  const layout = useMemo(
+    () => layoutText({ measures, width, zoom: modeZoom, singing }),
+    [measures, width, modeZoom, singing],
+  );
+  const { size, lineSizes, notesColumn } = layout;
 
   const view = editor?.view;
   useLayoutEffect(() => {
     if (!view) return;
+    if (lineSizes.size || view.state.field(lineSizesField).size) {
+      view.dispatch({ effects: setLineSizes.of(lineSizes) });
+    }
     view.requestMeasure();
     if (view.state.field(currentLineField) > 0) showCurrentLine(view, "auto");
-  }, [view, size, notesColumn]);
+  }, [view, size, lineSizes, notesColumn]);
 
   const changeZoom = (next: number | null) => {
     if (next === null) return;
@@ -101,9 +113,7 @@ export function useTextLayout(
     layout,
     className: layout.notesBeside ? "notes-beside" : "",
     style: {
-      "--text-size": `${size}px`,
-      "--line-height": `${layout.lineHeight}px`,
-      "--chord-space": `${layout.chordSpace}px`,
+      ...textSizeVariables(size),
       "--note-size": `${layout.noteSize}px`,
       "--notes-column": `${notesColumn}px`,
     } as CSSProperties,

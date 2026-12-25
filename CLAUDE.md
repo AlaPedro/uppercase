@@ -21,8 +21,9 @@ Two modes share the same editor instance:
 ## Rules the design depends on
 
 - **Marks never move the lyrics.** A chord only makes its own visual row taller; an annotation takes no space at all when it has its column. Horizontal letter positions must not change.
-- **Zoom never wraps a line in singer mode.** Font size is capped so the longest line (chords included) fits the available width. Browser zoom goes through the same calculation because it shrinks the CSS viewport.
+- **Zoom never wraps a line in singer mode.** All lines grow together until the longest one (chords included) fills the available width. Zooming past that keeps the lines that no longer fit at their own maximum size while the shorter ones keep growing. Browser zoom goes through the same calculation because it shrinks the CSS viewport.
 - **Uppercase is visual** (`text-transform`); the document keeps what was typed. Changing text while typing breaks accents (dead keys/IME) and the cursor. Real conversion happens on the way out, in `toUppercaseLyric`.
+- **A song is never lost by opening another.** Every song with text or a title is saved on each change; if saving fails, the app warns and refuses to switch songs. Only "Limpar tudo" deletes songs, after a confirmation.
 - **Chords and annotations are not in the text.** They are `{ pos, text }` marks, so copying gives only the lyrics.
 
 ## Architecture
@@ -37,17 +38,21 @@ src/
 │   ├── SongApp.tsx               # Screen: header, toolbars of both modes, persistence
 │   ├── useTextLayout.ts          # Applies text size, zoom and notes column to the sheet
 │   ├── MarkPopover.tsx           # Popover to write a chord or annotation
-│   └── ImportDialog.tsx, Stopwatch.tsx, Button.tsx
+│   ├── SongsDialog.tsx           # Song history: open, copy one or all, clear
+│   └── ImportDialog.tsx, Dialog.tsx, CopyButton.tsx, Stopwatch.tsx, Button.tsx
 ├── editor/                       # CodeMirror extensions
-│   ├── createEditor.ts           # Assembles the editor; replaceSong
+│   ├── createEditor.ts           # Assembles the editor; openSong swaps the whole state
 │   ├── marks.ts                  # Mark state: follows edits, undo/redo, open/save/move
 │   ├── rendering.ts              # Draws chords (a layer over the text) and annotations
-│   ├── textLayout.ts             # Pure function that picks font size and column width
+│   ├── songInfo.ts               # Id, title and date of the open song
+│   ├── textLayout.ts             # Pure function that picks font sizes and column width
+│   ├── lineSizes.ts              # Lines with their own font size (zoom past the longest line)
 │   ├── singing.ts                # Singer mode, current line, scrolling
 │   ├── clipboard.ts              # Copy in uppercase; paste brings marks or parses a chord sheet
 │   └── theme.ts, measureText.ts
 └── lib/
-    ├── song.ts                   # Song type, localStorage, text cleanup
+    ├── song.ts                   # Song type, text cleanup, list label
+    ├── songStore.ts              # Songs in localStorage
     ├── chordSheet.ts             # Parses "chords above lyrics" plain text
     └── cifraClub.ts              # Cifra Club HTML to Song
 ```
@@ -56,6 +61,6 @@ The CodeMirror state is the single source of truth. `SongApp` re-renders on ever
 
 ## Development Notes
 
-- The song, theme and zoom live in `localStorage` (`uppercase:song`, `uppercase:theme`, `uppercase:zoom`)
+- `localStorage` keys: `uppercase:song:<id>` (one per song, so two tabs do not overwrite each other), `uppercase:current` (id of the open song), `uppercase:theme`, `uppercase:zoom`. The old single-song key `uppercase:song` is moved into the history on load
 - Line height and chord space must be whole pixels: with fractions, letters under a chord can be painted 1px off
 - There is no automated test suite in the repository

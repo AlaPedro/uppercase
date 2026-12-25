@@ -2,16 +2,17 @@ import {
   history,
   historyKeymap,
   insertNewline,
-  isolateHistory,
   standardKeymap,
 } from "@codemirror/commands";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { cleanLyric, type Song } from "@/lib/song";
 import { songClipboard } from "./clipboard";
-import { openMark, replaceMarks, songMarks } from "./marks";
+import { lineSizes } from "./lineSizes";
+import { openMark, songMarks } from "./marks";
 import { markRendering } from "./rendering";
 import { singingMode } from "./singing";
+import { songInfoField } from "./songInfo";
 import { songTheme } from "./theme";
 
 /** Hífen digitado ou colado vira espaço, na mesma operação. */
@@ -36,16 +37,17 @@ const songKeymap = keymap.of([
 
 export function createEditor(
   parent: HTMLElement,
-  song: Song,
+  firstSong: Song,
   onChange: (view: EditorView) => void,
 ) {
-  const view = new EditorView({
-    parent,
-    state: EditorState.create({
-      doc: song.text,
+  const stateFor = ({ text, chords, notes, id, title, createdAt }: Song) =>
+    EditorState.create({
+      doc: cleanLyric(text),
       extensions: [
-        songMarks({ chords: song.chords, notes: song.notes }),
+        songInfoField.init(() => ({ id, title, createdAt })),
+        songMarks({ chords, notes }),
         singingMode,
+        lineSizes,
         history(),
         songKeymap,
         songClipboard,
@@ -62,23 +64,17 @@ export function createEditor(
         placeholder("Cole ou digite a letra aqui"),
         EditorView.updateListener.of((update) => onChange(update.view)),
       ],
-    }),
-  });
-  onChange(view);
-  return view;
-}
+    });
 
-/** Troca a música inteira. É uma operação só, então dá para desfazer. */
-export function replaceSong(view: EditorView, song: Song) {
-  view.dispatch({
-    changes: {
-      from: 0,
-      to: view.state.doc.length,
-      insert: cleanLyric(song.text),
-    },
-    selection: { anchor: 0 },
-    effects: replaceMarks.of({ chords: song.chords, notes: song.notes }),
-    annotations: isolateHistory.of("full"),
-  });
-  window.scrollTo({ top: 0 });
+  const view = new EditorView({ parent, state: stateFor(firstSong) });
+  onChange(view);
+
+  /** Estado novo, então o desfazer nunca traz a letra de outra música. */
+  const openSong = (song: Song) => {
+    view.setState(stateFor(song));
+    onChange(view);
+    window.scrollTo({ top: 0 });
+  };
+
+  return { view, openSong };
 }

@@ -3,6 +3,7 @@ import type { ComponentProps, ReactNode } from "react";
 const LOOKS = {
   primary: "bg-accent-fill text-white hover:bg-accent-fill-hover",
   plain: "text-ink hover:bg-hover",
+  danger: "bg-red-700 text-white hover:bg-red-800",
   onBackground: "text-white hover:bg-white/15",
 };
 
